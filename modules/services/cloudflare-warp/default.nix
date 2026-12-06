@@ -23,7 +23,12 @@ in
       failure is an evaluation error naming the package rather than anything about this module
     '';
 
-    package = lib.mkPackageOption pkgs "cloudflare-warp" { };
+    package = lib.mkPackageOption pkgs "cloudflare-warp" {
+      example = "pkgs.cloudflare-warp.override { headless = true; }";
+      extraDescription = ''
+        `headless = true` builds it without the GUI.
+      '';
+    };
 
     rootDir = lib.mkOption {
       type = lib.types.str;
@@ -57,6 +62,9 @@ in
     environment.systemPackages = [ cfg.package ];
 
     providers.firewall.allowedUDPPorts = lib.mkIf cfg.openFirewall [ cfg.udpPort ];
+
+    # the tunnel is a tun device, and nothing loads the module when /dev/net/tun is opened
+    boot.kernelModules = [ "tun" ];
 
     # `StateDirectory`, `RuntimeDirectory` and `LogsDirectory` upstream, which are three
     # directories and one systemd feature. The contract has tmpfiles, so they are three rules.
@@ -93,7 +101,18 @@ in
           cfg.rootDir
           "/var/lib/cloudflare-warp"
         ]
-      );
+      )
+      # warp-svc runs nft by the absolute path /usr/sbin/nft, never through `path`, and writes
+      # its firewall rules with it - without the link they are silently not there. The
+      # directory first, because a finix machine need not have one and `symlink` makes no
+      # parents.
+      ++ [
+        (directory "0755" "/usr/sbin")
+        {
+          path = "/usr/sbin/nft";
+          type.symlink.argument = lib.getExe pkgs.nftables;
+        }
+      ];
 
     providers.services.units.cloudflare-warp = {
       description = "Cloudflare Zero Trust client daemon";
@@ -109,7 +128,11 @@ in
       # on a finix machine neither name is on it, so it falls back to writing /etc/resolv.conf
       # itself. That fallback is the supported path here and it needs no bus, but a daemon which
       # starts before dbus and asks once has a different answer than one which asks after it.
+      #
+      # And tmpfiles-setup, for the directories above and the nft link: the IPC socket is bound
+      # in /run/cloudflare-warp, which has to exist first.
       requires = [
+        "tmpfiles-setup"
         "network-online"
       ]
       ++ lib.optional config.services.dbus.enable "dbus";
