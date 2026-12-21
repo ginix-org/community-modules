@@ -23,7 +23,7 @@ let
   cfg = pwCfg.wireplumber;
 
   wireplumber' = pkgs.wireplumber.override (
-    lib.optionalAttrs config.services.mdevd.enable {
+    lib.optionalAttrs (config.providers.devices.libudev != null) {
       pipewire = pwCfg.package;
     }
   );

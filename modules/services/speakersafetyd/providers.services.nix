@@ -75,10 +75,8 @@ in
           requires = [
             "suid-sgid-wrappers"
           ]
-          ++ config.providers.services.lib.present [
-            "syslogd"
-            "devices-settled"
-          ];
+          ++ config.providers.services.lib.present [ "syslogd" ]
+          ++ config.providers.devices.lib.upTo "settled";
 
           # The wrapper, not the binary, so the process gets CAP_SYS_NICE. See the capability
           # note beside it.

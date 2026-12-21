@@ -9,11 +9,7 @@ let
   cfg = config.profiles.laptop;
 in
 {
-  imports = [
-    # a community module, so not in finix's `modules`
-    ../../services/cgroups
-  ]
-  ++ (with modules; [
+  imports = with modules; [
     atd
     bash
     bluetooth
@@ -41,7 +37,7 @@ in
     upower
     wireplumber
     zzz
-  ]);
+  ];
 
   options.profiles.laptop = {
     enable = lib.mkOption {
@@ -89,16 +85,6 @@ in
     boot.kernelParams = [
       "loglevel=1"
     ];
-
-    # graphical runlevel. finit-specific on purpose: runlevels are a finit
-    # concept, and `providers.services` deliberately has none.
-    finit.runlevel = 3;
-
-    cgroups.system.settings = {
-      "cpu.weight" = 100;
-    };
-
-    finit.tmpfiles.clean.enable = true;
 
     environment.systemPackages = [
       pkgs.nixos-rebuild-ng

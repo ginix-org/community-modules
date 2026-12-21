@@ -50,27 +50,31 @@ let
   enable32BitAlsaPlugins =
     cfg.alsa.support32Bit && pkgs.stdenv.hostPlatform.isx86_64 && pkgs.pkgsi686Linux.pipewire != null;
 
+  udevApi = config.providers.devices.libudev;
+
+  # fixes pipewire with libudev-zero (pipewire#2398)
+  zeroPatch = lib.optionals ((udevApi.pname or null) == "libudev-zero") [ ./pipewire.patch ];
+
   pipewire' =
     (pkgs.pipewire.override (
-      lib.optionalAttrs config.services.mdevd.enable {
+      lib.optionalAttrs (udevApi != null) {
         enableSystemd = false;
-        udev = pkgs.libudev-zero;
+        udev = udevApi;
       }
     )).overrideAttrs
       (o: {
-        # https://gitlab.freedesktop.org/pipewire/pipewire/-/issues/2398#note_2967898
-        patches = o.patches or [ ] ++ lib.optionals config.services.mdevd.enable [ ./pipewire.patch ];
+        patches = o.patches or [ ] ++ zeroPatch;
       });
 
   pipewire32' =
     (pkgs.pkgsi686Linux.pipewire.override (
-      lib.optionalAttrs config.services.mdevd.enable {
+      lib.optionalAttrs (udevApi != null) {
         enableSystemd = false;
-        udev = pkgs.libudev-zero;
+        udev = udevApi;
       }
     )).overrideAttrs
       (o: {
-        patches = o.patches or [ ] ++ lib.optionals config.services.mdevd.enable [ ./pipewire.patch ];
+        patches = o.patches or [ ] ++ zeroPatch;
       });
 
   # The package doesn't output to $out/lib/pipewire directly so that the
@@ -324,8 +328,9 @@ in
     ]
     ++ optional cfg.jack.enable jack-libs;
 
-    services.udev.packages = mkIf config.services.udev.enable [ cfg.package ];
-    services.mdevd.hotplugRules = mkIf (config.services.mdevd.enable && cfg.alsa.enable) (
+    providers.devices.rules.packages = [ cfg.package ];
+    # uses mdevd's rename (=) and link (>) directives
+    providers.devices.rules.extra.mdevd = mkIf cfg.alsa.enable (
       lib.mkAfter ''
         # alsa sound devices and audio stuff
         pcm.*       root:audio 0660 =snd/

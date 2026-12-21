@@ -75,7 +75,7 @@ The output assumes nixos, so review it and strip out anything that references mo
 
 ## What's included
 
-- boot/init: `finit` (runlevel 3), `limine`, `plymouth` splash screen
+- boot: `limine`, `plymouth` splash screen
 - session: `greetd` + `regreet`, `dbus`, `polkit`, `sudo`, `rtkit`, `xdg` (autostart/icons/mime/portal)
 - audio: `pipewire` + `wireplumber`, `@audio` rtprio/nice/memlock limits
 - graphics: `hardware.graphics`, `fontconfig` + default fonts

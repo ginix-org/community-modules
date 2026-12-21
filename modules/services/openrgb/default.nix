@@ -70,10 +70,8 @@ in
 
       # the logger, and the device manager's settle: it scans the i2c and USB controllers once
       # at startup, so a controller whose node or permissions are still to come is not found.
-      requires = config.providers.services.lib.present [
-        "syslogd"
-        "devices-settled"
-      ];
+      requires =
+        config.providers.services.lib.present [ "syslogd" ] ++ config.providers.devices.lib.upTo "settled";
 
       type.service.command = lib.escapeShellArgs (
         [

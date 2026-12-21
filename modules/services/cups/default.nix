@@ -185,13 +185,11 @@ in
       blacklist usblp
     '';
 
-    services.mdevd.hotplugRules = lib.mkIf (config.services.mdevd.enable) (
-      lib.mkBefore ''
-        -SUBSYSTEM=usb;DEVTYPE=usb_device;.* root:root 0660 @${chgrpPrinter}
-      ''
-    );
+    providers.devices.rules.extra.mdevd = ''
+      -SUBSYSTEM=usb;DEVTYPE=usb_device;.* root:root 0660 @${chgrpPrinter}
+    '';
 
-    services.udev.packages = lib.mkIf (config.services.udev.enable) cfg.drivers;
+    providers.devices.rules.packages = cfg.drivers;
 
     environment.systemPackages = [ cfg.package.out ];
 

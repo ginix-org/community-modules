@@ -2,7 +2,7 @@
 
 Integrates [home-manager](https://github.com/nix-community/home-manager) into finix, allowing per-user declarative dotfile and package management without requiring a full NixOS home-manager integration.
 
-Home-manager runs as a finit task (`hm-activate-<user>`) after the nix daemon is ready, applying the user's home configuration on each boot.
+Home-manager runs as a oneshot unit (`hm-activate-<user>`) after the nix daemon is ready, applying the user's home configuration on each boot.
 
 > [!NOTE]
 > Home-manager user services are not supported on finix as there is no systemd user session. Only `home.packages`, `home.file`, and program configuration options are usable.
