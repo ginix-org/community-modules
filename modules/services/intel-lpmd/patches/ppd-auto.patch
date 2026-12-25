@@ -12,7 +12,7 @@ name owner and keep the signal connected so a later ppd still takes over.
  1 file changed, 8 insertions(+), 1 deletion(-)
 
 diff --git a/src/lpmd_proc.c b/src/lpmd_proc.c
-index 73a34ef..8f5c219 100644
+index d704502..1b91a36 100644
 --- a/src/lpmd_proc.c
 +++ b/src/lpmd_proc.c
 @@ -177,7 +177,14 @@ static int connect_to_power_profile_daemon(void)
@@ -31,6 +31,5 @@ index 73a34ef..8f5c219 100644
  		}
  		lpmd_log_info("Could not setup DBus watch for power-profiles-daemon");
  	}
--- 
+--
 2.43.0
-

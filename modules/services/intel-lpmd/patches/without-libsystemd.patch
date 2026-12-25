@@ -7,22 +7,23 @@ sd-bus is only used by Mode 0 (AllowedCPUs= on the systemd slices) and by
 process classification (transient scopes), both of which talk to the
 systemd manager. Add a configure switch that compiles that code out so
 systems without systemd can build without libsystemd. Mode 1 writes the
-cgroup files directly and is unaffected; Mode 0 then fails at init with a
-log message instead of failing to connect to a manager that isn't there.
+cgroup files directly and is unaffected; Mode 0 falls back to Mode 1
+with a log message, instead of failing to connect to a manager that isn't
+there.
 ---
  configure.ac         | 12 +++++++++---
- src/lpmd_cgroup.c    | 26 +++++++++++++++++++++++++-
+ src/lpmd_cgroup.c    | 34 ++++++++++++++++++++++++++++++++--
  src/process_cpuset.c | 40 ++++++++++++++++++++++++++++++++++++++++
- 3 files changed, 74 insertions(+), 4 deletions(-)
+ 3 files changed, 81 insertions(+), 5 deletions(-)
 
 diff --git a/configure.ac b/configure.ac
-index 4dd6179..93f75eb 100644
+index 398459d..5f0f327 100644
 --- a/configure.ac
 +++ b/configure.ac
 @@ -67,9 +67,15 @@ PKG_CHECK_MODULES([XML], [libxml-2.0 >= 2.4])
  PKG_CHECK_MODULES([libnl30], [libnl-3.0], [libnl30=yes], [libnl30=no])
  PKG_CHECK_MODULES([libnlgenl30], [libnl-genl-3.0], libnlgenl30=yes, libnlgenl30=no)
- 
+
 -PKG_CHECK_MODULES([SYSTEMD], [libsystemd], [],
 -      [PKG_CHECK_MODULES([SYSTEMD], [libsystemd-daemon], [],
 -       [AC_MSG_ERROR([libsystemd support requested but not found])])])
@@ -35,28 +36,28 @@ index 4dd6179..93f75eb 100644
 +	       [AC_MSG_ERROR([libsystemd support requested but not found])])])
 +	AC_DEFINE([HAVE_LIBSYSTEMD], [1], [Build with sd-bus support])
 +])
- 
+
  PKG_CHECK_MODULES([UPOWER], [upower-glib])
- 
+
 diff --git a/src/lpmd_cgroup.c b/src/lpmd_cgroup.c
-index 8869531..e387e6b 100644
+index ecab715..4343a22 100644
 --- a/src/lpmd_cgroup.c
 +++ b/src/lpmd_cgroup.c
 @@ -2,8 +2,10 @@
  /* Copyright (C) 2026 Intel Corporation */
- 
+
  #define _GNU_SOURCE
 -#include <systemd/sd-bus.h>
  #include "lpmd.h"
 +#ifdef HAVE_LIBSYSTEMD
 +#include <systemd/sd-bus.h>
 +#endif
- 
+
  /* Support for LPM_CPU_CGROUPV2 */
  #define PATH_CGROUP			"/sys/fs/cgroup"
 @@ -53,6 +55,7 @@ static void free_systemd_allowed_cpus_snapshot(void)
  }
- 
+
  /* Read the exact byte-array value systemd currently exposes for one unit. */
 +#ifdef HAVE_LIBSYSTEMD
  static int read_allowed_cpus(const char *unit, uint8_t **values,
@@ -77,19 +78,19 @@ index 8869531..e387e6b 100644
 +	return -1;
 +}
 +#endif
- 
+
  /*
   * Snapshot AllowedCPUs= for the units this daemon may write.
 @@ -197,6 +211,7 @@ static int cgroup_cpuset_enabled(void)
  	return 0;
  }
- 
+
 +#ifdef HAVE_LIBSYSTEMD
  static int update_allowed_cpus(const char *unit, uint8_t *vals, int size)
  {
  	sd_bus_error error = SD_BUS_ERROR_NULL;
 @@ -304,6 +319,15 @@ finish:
- 
+
  	return ret < 0 ? -1 : 0;
  }
 +#else
@@ -101,32 +102,48 @@ index 8869531..e387e6b 100644
 +	return -1;
 +}
 +#endif
- 
+
  /*
   * Put AllowedCPUs= back exactly as it was found, for the units that were read
+@@ -584,8 +608,14 @@ int cgroup_init(struct lpmd_config_t *config)
+ 	 * what was there rather than guessing that it was the online mask.
+ 	 */
+ 	if (config->mode == LPM_CPU_CGROUPV2 &&
+-	    snapshot_systemd_allowed_cpus() < 0)
++	    snapshot_systemd_allowed_cpus() < 0) {
++#ifdef HAVE_LIBSYSTEMD
+ 		return 1;
++#else
++		lpmd_log_info("Mode 0 unusable, falling back to Mode 1\n");
++		config->mode = LPM_CPU_ISOLATE;
++#endif
++	}
+
+ 	cpuset_enabled = cgroup_cpuset_enabled();
+ 	if (cpuset_enabled < 0) {
 diff --git a/src/process_cpuset.c b/src/process_cpuset.c
-index f5994c7..80eab3b 100644
+index e444c05..9ed7650 100644
 --- a/src/process_cpuset.c
 +++ b/src/process_cpuset.c
 @@ -49,7 +49,9 @@
- 
+
  #include <libxml/parser.h>
  #include <libxml/tree.h>
 +#ifdef HAVE_LIBSYSTEMD
  #include <systemd/sd-bus.h>
 +#endif
- 
+
  #define MAX_NAME 64
  #define MAX_CPULIST 256
-@@ -1467,6 +1469,7 @@ static int apply_pid_uclamp(process_cpuset_t *ctx, pid_t pid,
+@@ -1430,6 +1432,7 @@ static int apply_pid_uclamp(process_cpuset_t *ctx, pid_t pid,
   */
  static void reset_failed_unit(const char *unit); /* fwd, defined below */
- 
+
 +#ifdef HAVE_LIBSYSTEMD
  static int start_scope_for_pid(const char *unit, pid_t pid, const uint8_t *mask,
  			       size_t mask_len)
  {
-@@ -1637,6 +1640,17 @@ out:
+@@ -1600,6 +1603,17 @@ out:
  	sd_bus_unref(bus);
  	return r < 0 ? -1 : 0;
  }
@@ -141,10 +158,10 @@ index f5994c7..80eab3b 100644
 +	return -1;
 +}
 +#endif
- 
+
  /* ---------- per-classification mask ---------- */
- 
-@@ -1748,6 +1762,7 @@ static unsigned long long pid_start_time(pid_t pid)
+
+@@ -1711,6 +1725,7 @@ static unsigned long long pid_start_time(pid_t pid)
   *
   * Best effort: failures are ignored.
   */
@@ -152,7 +169,7 @@ index f5994c7..80eab3b 100644
  static void reset_failed_unit(const char *unit)
  {
  	sd_bus_error err = SD_BUS_ERROR_NULL;
-@@ -1763,6 +1778,12 @@ out:
+@@ -1726,6 +1741,12 @@ out:
  	sd_bus_error_free(&err);
  	sd_bus_unref(bus);
  }
@@ -162,10 +179,10 @@ index f5994c7..80eab3b 100644
 +	(void)unit;
 +}
 +#endif
- 
+
  /* ---------- attached-PID tracking ---------- */
- 
-@@ -2405,6 +2426,7 @@ int process_cpuset_add_entry(process_cpuset_t *ctx, const char *name,
+
+@@ -2368,6 +2389,7 @@ int process_cpuset_add_entry(process_cpuset_t *ctx, const char *name,
   * via systemd's SetUnitProperties("runtime"=true). Best effort: a
   * non-zero return is logged at the call site.
   */
@@ -173,7 +190,7 @@ index f5994c7..80eab3b 100644
  static int set_scope_allowed_cpus(const char *unit, const uint8_t *mask,
  				  size_t mask_len)
  {
-@@ -2481,6 +2503,16 @@ out:
+@@ -2444,6 +2466,16 @@ out:
  	sd_bus_unref(bus);
  	return r < 0 ? -1 : 0;
  }
@@ -187,18 +204,18 @@ index f5994c7..80eab3b 100644
 +	return -1;
 +}
 +#endif
- 
+
  /* Locate the attached_entry for @pid, NULL if not tracked. */
  static struct attached_entry *attached_find_mut(process_cpuset_t *ctx,
-@@ -3634,6 +3666,7 @@ static int pid_in_entries(const process_cpuset_t *ctx, pid_t pid,
- 
+@@ -3596,6 +3628,7 @@ static int pid_in_entries(const process_cpuset_t *ctx, pid_t pid,
+
  /* ---------- shutdown: stop transient scopes ---------- */
- 
+
 +#ifdef HAVE_LIBSYSTEMD
  static int stop_scope_unit(const char *unit)
  {
  	sd_bus_error err = SD_BUS_ERROR_NULL;
-@@ -3662,6 +3695,13 @@ out:
+@@ -3624,6 +3657,13 @@ out:
  	sd_bus_unref(bus);
  	return r < 0 ? -1 : 0;
  }
@@ -209,9 +226,8 @@ index f5994c7..80eab3b 100644
 +	return -1;
 +}
 +#endif
- 
+
  int process_cpuset_stop_all(process_cpuset_t *ctx)
  {
--- 
+--
 2.43.0
-

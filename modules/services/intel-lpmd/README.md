@@ -13,18 +13,19 @@ package. To use your own, set `configFile`.
 ## package
 
 The default package is `pkgs.intel-lpmd` with these patches, all of them apply
-to nixpkgs' pin and to upstream `main`:
+to nixpkgs' pin (0.1.1):
 
 - `without-libsystemd.patch`: adds `--without-libsystemd`. sd-bus is only used
   by Mode 0 and process classification, both talk to the systemd manager, which
   doesn't exist here. Mode 1 writes the cgroup files directly and is not
-  affected, Mode 0 fails at startup.
+  affected, Mode 0 falls back to it.
 - `ppd-auto.patch`: `intel_lpmd` only runs in AUTO if it fails to connect to
   power-profiles-daemon. With a bus but without ppd the connection succeeds
   anyway, and it stays idle. `ppd` is not required, nothing here starts it.
-- `no-upower.patch` or `upower-null-devices.patch`, depending on
-  `upower.enable`. With the latter, `services.upower` has to be imported and
-  enabled by you, the module doesn't touch it.
+- `no-upower.patch`: only applied with `upower.enable = false`, reads the AC
+  state from sysfs instead of upower. With `upower.enable = true`,
+  `services.upower` has to be imported and enabled by you, the module doesn't
+  touch it.
 
 ## notes
 

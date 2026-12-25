@@ -21,8 +21,8 @@ in
 
           # fall back to AUTO when there is a bus, but no power-profiles-daemon on it
           ./patches/ppd-auto.patch
-          (if cfg.upower.enable then ./patches/upower-null-devices.patch else ./patches/no-upower.patch)
-        ];
+        ]
+        ++ lib.optional (!cfg.upower.enable) ./patches/no-upower.patch;
 
         buildInputs = lib.subtractLists (
           [ pkgs.systemdLibs ] ++ lib.optional (!cfg.upower.enable) pkgs.upower
@@ -35,7 +35,7 @@ in
             "--without-systemdsystemunitdir"
           ];
       });
-      defaultText = lib.literalExpression "pkgs.intel-lpmd, built without libsystemd and with arrow lake-h support";
+      defaultText = lib.literalExpression "pkgs.intel-lpmd, built without libsystemd";
       description = ''
         The package to use for `intel_lpmd`.
 

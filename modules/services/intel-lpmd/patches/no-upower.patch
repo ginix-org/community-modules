@@ -6,16 +6,17 @@ Subject: [PATCH] Read AC state from sysfs instead of upower
 upower was only used for is_on_battery(), which feeds the per-state
 AC/DC settings (sliders, min/max perf pct) and the ppd default EPP.
 Read /sys/class/power_supply directly so lpmd doesn't need upowerd or
-upower-glib. AC/DC changes are now picked up when the next state is
-applied rather than pushed by a signal.
+upower-glib. Without the upower signal there is no POWER_SOURCE_CHANGE
+message, so a plug or unplug is picked up when the next state is
+applied.
 ---
  Makefile.am     |  2 --
  configure.ac    |  2 --
- src/lpmd_proc.c | 67 +++++++++++++++----------------------------------
- 3 files changed, 20 insertions(+), 51 deletions(-)
+ src/lpmd_proc.c | 75 +++++++++++++------------------------------------
+ 3 files changed, 20 insertions(+), 59 deletions(-)
 
 diff --git a/Makefile.am b/Makefile.am
-index 32a3da6..c8c02fe 100644
+index 9f1be89..f6bf62c 100644
 --- a/Makefile.am
 +++ b/Makefile.am
 @@ -12,7 +12,6 @@ AM_CFLAGS = \
@@ -33,54 +34,54 @@ index 32a3da6..c8c02fe 100644
 -	$(UPOWER_LIBS) \
  	$(libnlgenl30_LIBS) \
  	$(SYSTEMD_LIBS)
- 
+
 diff --git a/configure.ac b/configure.ac
-index 93f75eb..8de4361 100644
+index 5f0f327..1b4c552 100644
 --- a/configure.ac
 +++ b/configure.ac
 @@ -77,8 +77,6 @@ AS_IF([test "x$with_libsystemd" != xno], [
  	AC_DEFINE([HAVE_LIBSYSTEMD], [1], [Build with sd-bus support])
  ])
- 
+
 -PKG_CHECK_MODULES([UPOWER], [upower-glib])
 -
  AC_PATH_PROG([GDBUS_CODEGEN],[gdbus-codegen])
- 
+
  AC_PROG_CC
 diff --git a/src/lpmd_proc.c b/src/lpmd_proc.c
-index 8f5c219..76f3a75 100644
+index 1b91a36..8582933 100644
 --- a/src/lpmd_proc.c
 +++ b/src/lpmd_proc.c
 @@ -2,7 +2,6 @@
  /* Copyright (C) 2026 Intel Corporation */
- 
+
  #include "lpmd.h"
 -#include <upower.h>
  #include <time.h>
  #include "wlt_proxy.h"
- 
+
 @@ -13,8 +12,6 @@ struct lpmd_config_t *get_lpmd_config(void)
  	return &lpmd_config;
  }
- 
+
 -static UpClient *upower_client;
 -
  static pthread_mutex_t lpmd_mutex;
- 
+
  int lpmd_lock(void)
 @@ -78,8 +75,6 @@ void lpmd_terminate(void)
- 
+
  	lpmd_send_message (TERMINATE, 0, NULL);
  	sleep (1);
 -	if (upower_client)
 -		g_clear_object(&upower_client);
  }
- 
+
  void lpmd_force_on(void)
-@@ -191,51 +186,30 @@ static int connect_to_power_profile_daemon(void)
+@@ -191,59 +186,30 @@ static int connect_to_power_profile_daemon(void)
  	return 1;
  }
- 
+
 -static int battery_mode = -1;
 -
 +/* AC state from sysfs: on battery iff a non-battery supply exists and none is online */
@@ -94,15 +95,19 @@ index 8f5c219..76f3a75 100644
 -
 -static void upower_daemon_cb(UpClient *client, GParamSpec *pspec, gpointer user_data)
 -{
--	static int mode = -1;
+-	int on_battery = up_client_get_on_battery(upower_client);
 -
--	battery_mode = up_client_get_on_battery(upower_client);
--	if (mode != battery_mode) {
--		process_balance_slider_default_update(&lpmd_config);
--		process_slider_offset_default_update(&lpmd_config);
--	}
+-	/*
+-	 * upower notifies on every property change of the client and its
+-	 * devices, such as battery level updates. battery_mode already holds
+-	 * the power source that lpmd_init() applied the defaults for, so only
+-	 * act when the power source really changed.
+-	 */
+-	if (on_battery == battery_mode)
+-		return;
 -
--	mode = battery_mode;
+-	battery_mode = on_battery;
+-	lpmd_send_message(POWER_SOURCE_CHANGE, 0, NULL);
 -}
 -
 -static void connect_to_upower_daemon(void)
@@ -136,27 +141,30 @@ index 8f5c219..76f3a75 100644
 +		g_free(t); g_free(o); g_free(pt); g_free(po);
  	}
 +	g_dir_close(d);
- 
+
 -	lpmd_log_info("connected to upower daemon\n");
 -	g_signal_connect(upower_client, "notify", G_CALLBACK(upower_daemon_cb), NULL);
 -
 -	devices = up_client_get_devices2(upower_client);
+-	if (!devices) {
+-		g_warning("upowerd returned no devices, skipping device signal hookup");
+-		return;
+-	}
 -	for (i = 0; i < devices->len; i++) {
 -		device = g_ptr_array_index(devices, i);
 -		g_signal_connect(device, "notify", G_CALLBACK(upower_daemon_cb), NULL);
 -	}
 +	return seen && !online;
  }
- 
+
  /* Poll time out default */
-@@ -576,7 +550,6 @@ int lpmd_main(void)
+@@ -616,7 +582,6 @@ int lpmd_main(void)
  	if (ret)
  		return ret;
- 
+
 -	connect_to_upower_daemon();
  //	 Pipe is used for communication between two processes
  	ret = pipe(wake_fds);
  	if (ret) {
--- 
+--
 2.43.0
-
