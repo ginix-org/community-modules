@@ -7,13 +7,14 @@ sd-bus is only used by Mode 0 (AllowedCPUs= on the systemd slices) and by
 process classification (transient scopes), both of which talk to the
 systemd manager. Add a configure switch that compiles that code out so
 systems without systemd can build without libsystemd. Mode 1 writes the
-cgroup files directly and is unaffected; Mode 0 then fails at init with a
-log message instead of failing to connect to a manager that isn't there.
+cgroup files directly and is unaffected; Mode 0 falls back to Mode 1
+with a log message, instead of failing to connect to a manager that isn't
+there.
 ---
  configure.ac         | 12 +++++++++---
- src/lpmd_cgroup.c    | 26 +++++++++++++++++++++++++-
+ src/lpmd_cgroup.c    | 34 ++++++++++++++++++++++++++++++++--
  src/process_cpuset.c | 40 ++++++++++++++++++++++++++++++++++++++++
- 3 files changed, 74 insertions(+), 4 deletions(-)
+ 3 files changed, 81 insertions(+), 5 deletions(-)
 
 diff --git a/configure.ac b/configure.ac
 index 398459d..5f0f327 100644
@@ -39,7 +40,7 @@ index 398459d..5f0f327 100644
  PKG_CHECK_MODULES([UPOWER], [upower-glib])
 
 diff --git a/src/lpmd_cgroup.c b/src/lpmd_cgroup.c
-index ecab715..5998920 100644
+index ecab715..4343a22 100644
 --- a/src/lpmd_cgroup.c
 +++ b/src/lpmd_cgroup.c
 @@ -2,8 +2,10 @@
@@ -104,6 +105,22 @@ index ecab715..5998920 100644
 
  /*
   * Put AllowedCPUs= back exactly as it was found, for the units that were read
+@@ -584,8 +608,14 @@ int cgroup_init(struct lpmd_config_t *config)
+ 	 * what was there rather than guessing that it was the online mask.
+ 	 */
+ 	if (config->mode == LPM_CPU_CGROUPV2 &&
+-	    snapshot_systemd_allowed_cpus() < 0)
++	    snapshot_systemd_allowed_cpus() < 0) {
++#ifdef HAVE_LIBSYSTEMD
+ 		return 1;
++#else
++		lpmd_log_info("Mode 0 unusable, falling back to Mode 1\n");
++		config->mode = LPM_CPU_ISOLATE;
++#endif
++	}
+
+ 	cpuset_enabled = cgroup_cpuset_enabled();
+ 	if (cpuset_enabled < 0) {
 diff --git a/src/process_cpuset.c b/src/process_cpuset.c
 index e444c05..9ed7650 100644
 --- a/src/process_cpuset.c
